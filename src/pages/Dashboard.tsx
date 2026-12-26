@@ -602,7 +602,7 @@ export const Dashboard = () => {
             {formatReadableDate(todayKey, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
           </p>
           <h1 className="font-display text-2xl md:text-3xl font-semibold text-foreground mt-0.5">
-            {greeting()}, {state.user.name || "there"}
+            {greeting()}, {state.user.name}
           </h1>
         </div>
 

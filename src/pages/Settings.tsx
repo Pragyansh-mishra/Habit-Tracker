@@ -9,6 +9,8 @@ import {
   ChevronUp,
   ChevronDown,
   Bell,
+  UserPlus,
+  Users,
 } from "lucide-react";
 import { Layout } from "@/components/Layout";
 import { Button } from "@/components/ui/button";
@@ -45,19 +47,23 @@ import { toast } from "sonner";
 export const Settings = () => {
   const {
     state,
+    users,
     todayKey,
     updateProfile,
     updatePreferences,
     updateDashboardLayout,
     addCategory,
     deleteCategory,
+    createNewUser,
+    switchUser,
+    deleteUserProfile,
     restartOnboardingSafely,
     replaceFullState,
     deleteSelectedData,
     resetAllData,
   } = useAppStore();
 
-  const [backups, setBackups] = useState<BackupSnapshot[]>(() => loadBackups());
+  const [backups, setBackups] = useState<BackupSnapshot[]>(() => loadBackups(state.userId));
   const [newCatName, setNewCatName] = useState("");
   const [newCatColor, setNewCatColor] = useState(COLOR_PALETTE[0].value);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
@@ -93,12 +99,12 @@ export const Settings = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    const res = validateImportPayload(text);
+    const res = validateImportPayload(text, state.userId);
     if (!res.ok) {
       toast.error("Import failed", { description: res.error });
       return;
     }
-    replaceFullState(res.state);
+    replaceFullState({ ...res.state, userId: state.userId, user: { ...res.state.user, id: state.userId } });
     toast.success("Data imported successfully!");
     if (importRef.current) importRef.current.value = "";
   };
@@ -109,7 +115,7 @@ export const Settings = () => {
       toast.error(res.error || "Could not create backup");
       return;
     }
-    setBackups(loadBackups());
+    setBackups(loadBackups(state.userId));
     toast.success("Manual backup snapshot saved");
   };
 
@@ -230,16 +236,91 @@ export const Settings = () => {
             </div>
           </div>
 
-          <div className="border-t border-border pt-4 flex items-center justify-between gap-3 flex-wrap">
-            <div>
-              <p className="text-sm font-medium text-foreground">Restart Personalisation Wizard</p>
-              <p className="text-xs text-muted-foreground">
-                Re-run setup anytime without deleting any existing habits or records.
-              </p>
+          <div className="border-t border-border pt-4 space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <p className="text-sm font-medium text-foreground">Restart Personalisation Setup</p>
+                <p className="text-xs text-muted-foreground">
+                  Re-run the 8-step setup anytime without deleting existing habits, history, goals, badges, or points.
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={restartOnboardingSafely}>
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5" /> Restart Personalisation Setup
+              </Button>
             </div>
-            <Button variant="outline" size="sm" onClick={restartOnboardingSafely}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" /> Restart Wizard
-            </Button>
+
+            {import.meta.env.DEV && (
+              <div className="flex items-center justify-between gap-3 p-3 rounded-lg border border-dashed border-primary/40 bg-primary/5 flex-wrap">
+                <div>
+                  <p className="text-xs font-semibold text-primary">Developer Mode: Test Onboarding</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Opens a fresh new user profile for testing (or visit <code>?resetOnboarding=1</code>).
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={createNewUser}>
+                  <UserPlus className="w-3.5 h-3.5 mr-1.5" /> Simulate New User
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-border pt-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium text-foreground flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-primary" /> Local User Profiles
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Every profile has completely isolated habits, categories, goals, journal, finance, badges, and points.
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={createNewUser}>
+                <UserPlus className="w-3.5 h-3.5 mr-1.5" /> New Profile
+              </Button>
+            </div>
+
+            <div className="space-y-2">
+              {users.map((u) => {
+                const isActive = u.id === state.userId;
+                return (
+                  <div
+                    key={u.id}
+                    className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border text-xs ${
+                      isActive ? "border-primary/40 bg-primary/5" : "border-border bg-background"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground truncate">
+                        {u.name || "Setup incomplete"}
+                        {isActive && <span className="ml-2 text-[10px] text-primary font-semibold">Active</span>}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        {u.onboardingCompleted ? "Onboarding completed" : "Pending setup"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!isActive && (
+                        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => switchUser(u.id)}>
+                          Switch
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                        onClick={() => {
+                          deleteUserProfile(u.id);
+                          toast.success("Profile removed");
+                        }}
+                        title="Delete profile"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </TabsContent>
 
@@ -725,8 +806,8 @@ export const Settings = () => {
                         size="icon"
                         className="h-7 w-7 text-muted-foreground hover:text-destructive"
                         onClick={() => {
-                          deleteBackupSnapshot(b.id);
-                          setBackups(loadBackups());
+                          deleteBackupSnapshot(state.userId, b.id);
+                          setBackups(loadBackups(state.userId));
                         }}
                       >
                         <Trash2 className="w-3.5 h-3.5" />

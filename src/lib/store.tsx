@@ -16,11 +16,17 @@ import type {
   SavingsGoal,
   UserPreferences,
   UserProfile,
+  UserRegistryEntry,
 } from "@/types";
 import {
   clearAllStoredData,
-  createEmptyState,
+  clearOnboardingDraft,
+  createNewIsolatedUser,
+  deleteUserStorageById,
+  hasCompletedValidOnboarding,
   loadState,
+  loadUserRegistry,
+  loadUserStateById,
   saveState,
 } from "./storage";
 import { getLevelInfo, getTotalPoints, reconcileGamification } from "./gamification";
@@ -40,11 +46,18 @@ export interface OnboardingPayload {
 
 interface AppContextValue {
   state: AppState;
+  users: UserRegistryEntry[];
+  isOnboardingRequired: boolean;
   todayKey: string;
   totalPoints: number;
   levelInfo: ReturnType<typeof getLevelInfo>;
   celebrationQueue: BadgeDefinition[];
   dismissCelebration: () => void;
+
+  // Multi-user profile management
+  createNewUser: () => void;
+  switchUser: (userId: string) => void;
+  deleteUserProfile: (userId: string) => void;
 
   // Onboarding
   completeOnboarding: (payload: OnboardingPayload, preserveExisting?: boolean) => void;
@@ -134,12 +147,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [state, setState] = useState<AppState>(() => {
     const loaded = loadState();
     const rec = reconcileGamification(loaded);
-    return {
+    const hydrated: AppState = {
       ...loaded,
       pointsLedger: rec.pointsLedger,
       userBadges: rec.userBadges,
     };
+    // Development-only testing trigger: ?resetOnboarding=1 opens onboarding without deleting data
+    if (import.meta.env.DEV && typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("resetOnboarding") === "1") {
+        hydrated.onboardingCompleted = false;
+        saveState(hydrated);
+        params.delete("resetOnboarding");
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}${window.location.hash}`;
+        window.history.replaceState({}, "", nextUrl);
+      }
+    }
+    return hydrated;
   });
+  const [users, setUsers] = useState<UserRegistryEntry[]>(() => loadUserRegistry());
   const [celebrationQueue, setCelebrationQueue] = useState<BadgeDefinition[]>([]);
   const firedRemindersRef = useRef<Set<string>>(new Set());
 
@@ -148,6 +174,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!res.ok) {
       toast.error(res.error || "Storage error: changes may not persist.");
     }
+    setUsers(loadUserRegistry());
   }, []);
 
   const commit = useCallback(
@@ -212,9 +239,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const todayKey = useMemo(() => getTodayKey(state.user.timezone), [state.user.timezone]);
   const totalPoints = useMemo(() => getTotalPoints(state), [state]);
   const levelInfo = useMemo(() => getLevelInfo(totalPoints, state.levels), [totalPoints, state.levels]);
+  const isOnboardingRequired = useMemo(() => !hasCompletedValidOnboarding(state), [state]);
 
   const dismissCelebration = useCallback(() => {
     setCelebrationQueue((q) => q.slice(1));
+  }, []);
+
+  const createNewUser = useCallback(() => {
+    const fresh = createNewIsolatedUser();
+    setState(fresh);
+    setUsers(loadUserRegistry());
+    setCelebrationQueue([]);
+    firedRemindersRef.current.clear();
+  }, []);
+
+  const switchUser = useCallback((userId: string) => {
+    const loaded = loadUserStateById(userId);
+    if (!loaded) {
+      toast.error("Could not load the selected profile.");
+      return;
+    }
+    const rec = reconcileGamification(loaded);
+    const hydrated: AppState = {
+      ...loaded,
+      pointsLedger: rec.pointsLedger,
+      userBadges: rec.userBadges,
+    };
+    setState(hydrated);
+    setUsers(loadUserRegistry());
+    setCelebrationQueue([]);
+    firedRemindersRef.current.clear();
+  }, []);
+
+  const deleteUserProfile = useCallback((userId: string) => {
+    const { nextActive } = deleteUserStorageById(userId);
+    setState(nextActive);
+    setUsers(loadUserRegistry());
+    setCelebrationQueue([]);
+    firedRemindersRef.current.clear();
   }, []);
 
   const completeOnboarding = useCallback(
@@ -267,9 +329,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const restartOnboardingSafely = useCallback(() => {
-    // NEVER deletes existing records
+    // NEVER deletes existing records — clears only stale draft so wizard loads current user state
+    clearOnboardingDraft(state.userId);
     commit((prev) => ({ ...prev, onboardingCompleted: false }), false);
-  }, [commit]);
+  }, [commit, state.userId]);
 
   const updateProfile = useCallback(
     (patch: Partial<UserProfile>) => {
@@ -977,18 +1040,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const resetAllData = useCallback(() => {
     clearAllStoredData();
-    const fresh = createEmptyState("", false);
+    const fresh = createNewIsolatedUser();
     setState(fresh);
+    setUsers(loadUserRegistry());
     setCelebrationQueue([]);
+    firedRemindersRef.current.clear();
   }, []);
 
   const value: AppContextValue = {
     state,
+    users,
+    isOnboardingRequired,
     todayKey,
     totalPoints,
     levelInfo,
     celebrationQueue,
     dismissCelebration,
+    createNewUser,
+    switchUser,
+    deleteUserProfile,
     completeOnboarding,
     restartOnboardingSafely,
     updateProfile,

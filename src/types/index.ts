@@ -412,3 +412,12 @@ export interface BackupSnapshot {
   schemaVersion: string;
   state: AppState;
 }
+
+export interface UserRegistryEntry {
+  id: string;
+  name: string;
+  avatarDataUrl?: string;
+  onboardingCompleted: boolean;
+  createdAt: string;
+  lastActiveAt: string;
+}

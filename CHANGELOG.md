@@ -2,6 +2,16 @@
 
 All notable changes to **My Progress** are documented in this file.
 
+## [1.2.1] - 2026-12-26
+
+### Fixed & Improved (First-Time Onboarding & Multi-User Isolation)
+- **Strict First-Time Onboarding Gate:** App now validates BOTH `onboardingCompleted === true` AND a valid non-empty user profile (`id` + trimmed `name`) via `hasCompletedValidOnboarding()` and redirects un-onboarded users via React Router to `/onboarding` so the Dashboard never mounts prematurely.
+- **Isolated Multi-User Profiles:** Replaced the single global `localStorage` key with per-user isolated storage (`my-progress-users-v1.2`, `my-progress-active-user-v1.2`, `my-progress-user-data-v1.2::<userId>`, per-user backups, and per-user onboarding drafts). Added **Switch / New User** in sidebar/mobile navigation and **Local User Profiles** management in Settings.
+- **Removed Hardcoded Default Profile Assumptions:** New profiles start with empty `name`, `purpose`, `wakeUpTime`, `sleepTime`, and zero habits/goals. Generated unique user IDs instead of a static `local-user-1`. Verified zero hardcoded personal names exist in source code (previous `"Good morning, Pragyansh"` came from persisted legacy v1.0 `localStorage`).
+- **Enhanced 8-Step Onboarding:** Step 1 now requires both name and primary purpose; Step 5 supports adding/removing per-habit reminders inline; Step 7 supports arranging/reordering dashboard widgets; Step 8 reviews all sections (including Tracking, Schedules & Reminders) with Edit buttons; drafts are scoped per user.
+- **Safe Legacy & Single-User Migration:** Existing v1.0 and single-user v1.2 users keep 100% of their data and dashboard access without loss.
+- **Settings & Dev Testing:** Renamed restart action to **"Restart Personalisation Setup"** (never deletes data) and added dev-only onboarding test helpers (`?resetOnboarding=1` and **Simulate New User**).
+
 ## [1.2.0] - 2026-12-26
 
 ### Added

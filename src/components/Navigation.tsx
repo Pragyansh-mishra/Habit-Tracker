@@ -11,10 +11,20 @@ import {
   Settings,
   Target,
   Timer,
+  UserPlus,
+  Users,
   Wallet,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { FocusTimerDialog } from "./FocusTimerWidget";
 
@@ -39,7 +49,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
 
 export const Navigation = () => {
   const location = useLocation();
-  const { state, levelInfo, totalPoints } = useAppStore();
+  const { state, users, levelInfo, totalPoints, createNewUser, switchUser } = useAppStore();
   const [focusOpen, setFocusOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -89,6 +99,49 @@ export const Navigation = () => {
         </nav>
 
         <div className="p-3 border-t border-border space-y-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg border border-border bg-background hover:bg-muted/70 transition-colors text-left"
+              >
+                <div className="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[11px] font-semibold shrink-0 overflow-hidden">
+                  {state.user.avatarDataUrl ? (
+                    <img src={state.user.avatarDataUrl} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    state.user.name.slice(0, 2).toUpperCase()
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium text-foreground truncate">{state.user.name}</p>
+                  <p className="text-[10px] text-muted-foreground">Switch / New User</p>
+                </div>
+                <Users className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-56">
+              <DropdownMenuLabel className="text-xs">Profiles (Isolated)</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {users.map((u) => (
+                <DropdownMenuItem
+                  key={u.id}
+                  onClick={() => u.id !== state.userId && switchUser(u.id)}
+                  className="text-xs flex items-center justify-between"
+                >
+                  <span className="truncate">{u.name || "Setup incomplete"}</span>
+                  {u.id === state.userId && (
+                    <span className="text-[10px] text-primary font-medium">Active</span>
+                  )}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={createNewUser} className="text-xs text-primary">
+                <UserPlus className="w-3.5 h-3.5 mr-2" />
+                Add New User
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
           {state.preferences.enabledModules.focus !== false && (
             <Button
               variant="outline"
@@ -188,6 +241,17 @@ export const Navigation = () => {
                     Focus Timer
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    createNewUser();
+                  }}
+                  className="flex flex-col items-center gap-1.5 p-3 rounded-xl border border-border bg-card text-xs font-medium text-foreground"
+                >
+                  <UserPlus className="w-5 h-5 text-primary" />
+                  New User
+                </button>
               </div>
             </SheetContent>
           </Sheet>

@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppProvider, useAppStore } from "./lib/store";
 import { ThemeSync } from "./components/ThemeSync";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -21,26 +21,30 @@ import NotFound from "./pages/NotFound";
 const queryClient = new QueryClient();
 
 const AppRoutes = () => {
-  const { state } = useAppStore();
-
-  if (!state.onboardingCompleted) {
-    return <Onboarding />;
-  }
+  const { isOnboardingRequired } = useAppStore();
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/habits" element={<Habits />} />
-        <Route path="/calendar" element={<CalendarPage />} />
-        <Route path="/analysis" element={<Analysis />} />
-        <Route path="/goals" element={<Goals />} />
-        <Route path="/badges" element={<Badges />} />
-        <Route path="/journal" element={<Journal />} />
-        <Route path="/finance" element={<Finance />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="*" element={<NotFound />} />
-      </Routes>
+      {isOnboardingRequired ? (
+        <Routes>
+          <Route path="/onboarding" element={<Onboarding />} />
+          <Route path="*" element={<Navigate to="/onboarding" replace />} />
+        </Routes>
+      ) : (
+        <Routes>
+          <Route path="/onboarding" element={<Navigate to="/" replace />} />
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/habits" element={<Habits />} />
+          <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/analysis" element={<Analysis />} />
+          <Route path="/goals" element={<Goals />} />
+          <Route path="/badges" element={<Badges />} />
+          <Route path="/journal" element={<Journal />} />
+          <Route path="/finance" element={<Finance />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      )}
     </BrowserRouter>
   );
 };

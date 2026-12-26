@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
   Check,
   ChevronDown,
   ChevronUp,
@@ -11,6 +12,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  UserPlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -81,30 +83,32 @@ interface DraftState {
 }
 
 export const Onboarding = () => {
-  const { state, todayKey, completeOnboarding } = useAppStore();
+  const { state, users, todayKey, completeOnboarding, switchUser } = useAppStore();
+  const isReturningRestart = state.habits.length > 0 || state.goals.length > 0 || state.user.name.trim().length > 0;
 
   const buildInitial = (): DraftState => {
-    const saved = loadOnboardingDraft<DraftState>();
+    const saved = loadOnboardingDraft<DraftState>(state.userId);
     if (saved && typeof saved.step === "number") return saved;
     const now = new Date().toISOString();
     return {
       step: 0,
       name: state.user.name || "",
-      purpose: state.user.purpose || PURPOSE_OPTIONS[0],
+      purpose: state.user.purpose || "",
       language: state.user.language || "en",
       timezone: state.user.timezone || getLocalTimezone(),
       firstDayOfWeek: state.user.firstDayOfWeek ?? 1,
-      wakeUpTime: state.user.wakeUpTime || "07:00",
-      sleepTime: state.user.sleepTime || "23:00",
+      wakeUpTime: state.user.wakeUpTime || "",
+      sleepTime: state.user.sleepTime || "",
       interests: state.user.interests || [],
       customInterest: state.user.customInterest || "",
       categories:
         state.categories.length > 0
           ? state.categories
           : CATEGORY_TEMPLATES.map((c) => ({ ...c, userId: state.userId, createdAt: now })),
-      habits: [],
-      goals: [],
-      dashboardLayout: createDefaultDashboardLayout(),
+      habits: state.habits.filter((h) => h.status !== "archived"),
+      goals: state.goals.filter((g) => g.status !== "archived"),
+      dashboardLayout:
+        state.dashboardLayout.length > 0 ? state.dashboardLayout : createDefaultDashboardLayout(),
       theme: state.preferences.theme || "light",
       currency: state.preferences.currency || "INR",
     };
@@ -119,6 +123,7 @@ export const Onboarding = () => {
   const [newCatIcon, setNewCatIcon] = useState("Sparkles");
   const [newCatColor, setNewCatColor] = useState(COLOR_PALETTE[0].value);
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [reminderDrafts, setReminderDrafts] = useState<Record<string, string>>({});
 
   const [habitForm, setHabitForm] = useState({
     name: "",
@@ -147,9 +152,20 @@ export const Onboarding = () => {
     milestoneText: "",
   });
 
+  // Reset draft whenever active userId changes (strict multi-user isolation)
   useEffect(() => {
-    saveOnboardingDraft(draft);
-  }, [draft]);
+    setDraft(buildInitial());
+    setLaunched(false);
+    setShowPreview(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.userId]);
+
+  // Persist unfinished draft scoped ONLY to the current userId
+  useEffect(() => {
+    if (!launched) {
+      saveOnboardingDraft(state.userId, draft);
+    }
+  }, [draft, state.userId, launched]);
 
   const updateDraft = (patch: Partial<DraftState>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -273,6 +289,16 @@ export const Onboarding = () => {
     });
   };
 
+  const addHabitReminder = (habit: Habit) => {
+    const time = reminderDrafts[habit.id] || "09:00";
+    updateDraftHabit(habit.id, {
+      reminders: [
+        ...(habit.reminders || []),
+        { id: `rem-${Date.now()}`, time, weekdays: [0, 1, 2, 3, 4, 5, 6], enabled: true },
+      ],
+    });
+  };
+
   const addGoalFromForm = () => {
     if (!goalForm.name.trim()) {
       toast.error("Please enter a goal name.");
@@ -316,15 +342,29 @@ export const Onboarding = () => {
     });
   };
 
+  const moveWidget = (idx: number, dir: -1 | 1) => {
+    const sorted = [...draft.dashboardLayout].sort((a, b) => a.order - b.order);
+    const target = idx + dir;
+    if (target < 0 || target >= sorted.length) return;
+    const [moved] = sorted.splice(idx, 1);
+    sorted.splice(target, 0, moved);
+    updateDraft({ dashboardLayout: sorted.map((w, i) => ({ ...w, order: i })) });
+  };
+
   const handleLaunch = () => {
+    if (!draft.name.trim()) {
+      toast.error("Please enter your name in Step 1 before launching.");
+      updateDraft({ step: 0 });
+      return;
+    }
     setLaunched(true);
-    clearOnboardingDraft();
+    clearOnboardingDraft(state.userId);
     setTimeout(() => {
       completeOnboarding(
         {
           user: {
-            name: draft.name.trim() || "Friend",
-            purpose: draft.purpose,
+            name: draft.name.trim(),
+            purpose: draft.purpose || PURPOSE_OPTIONS[0],
             language: draft.language,
             timezone: draft.timezone,
             firstDayOfWeek: draft.firstDayOfWeek,
@@ -342,17 +382,18 @@ export const Onboarding = () => {
         },
         true
       );
-    }, 1200);
+    }, 1000);
   };
 
   const canProceed = () => {
-    if (draft.step === 0) return draft.name.trim().length > 0;
+    if (draft.step === 0) return draft.name.trim().length > 0 && draft.purpose.trim().length > 0;
     return true;
   };
 
   const goNext = () => {
     if (!canProceed()) {
-      toast.error("Please enter your name to continue.");
+      if (!draft.name.trim()) toast.error("Please enter your name to continue.");
+      else if (!draft.purpose.trim()) toast.error("Please select your primary purpose to continue.");
       return;
     }
     updateDraft({ step: Math.min(STEP_TITLES.length - 1, draft.step + 1) });
@@ -361,6 +402,10 @@ export const Onboarding = () => {
   const goBack = () => {
     updateDraft({ step: Math.max(0, draft.step - 1) });
   };
+
+  const existingCompletedProfiles = users.filter(
+    (u) => u.id !== state.userId && u.onboardingCompleted && u.name.trim().length > 0
+  );
 
   if (launched) {
     return (
@@ -377,7 +422,7 @@ export const Onboarding = () => {
             Your space is ready. Let&apos;s make progress.
           </h1>
           <p className="text-sm text-muted-foreground mt-2">
-            Preparing your personalised dashboard...
+            Opening your personalised dashboard...
           </p>
         </motion.div>
       </div>
@@ -385,13 +430,14 @@ export const Onboarding = () => {
   }
 
   const progressPct = Math.round(((draft.step + 1) / STEP_TITLES.length) * 100);
+  const sortedWidgets = [...draft.dashboardLayout].sort((a, b) => a.order - b.order);
 
   return (
     <div className="min-h-screen bg-background py-6 px-4 md:py-10">
       <div className="max-w-3xl mx-auto">
         {/* Top branding + progress */}
         <div className="mb-6">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-3 gap-2">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-display font-bold text-sm">
                 MP
@@ -401,11 +447,29 @@ export const Onboarding = () => {
                   My Progress
                 </p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Personalisation Setup · Step {draft.step + 1} of {STEP_TITLES.length}
+                  {isReturningRestart ? "Update Personalisation" : "New Profile Setup"} · Step {draft.step + 1} of {STEP_TITLES.length}
                 </p>
               </div>
             </div>
-            <span className="text-xs text-muted-foreground font-medium">{progressPct}%</span>
+
+            <div className="flex items-center gap-2">
+              {existingCompletedProfiles.length > 0 && (
+                <Select onValueChange={(id) => switchUser(id)}>
+                  <SelectTrigger className="h-8 text-xs w-auto min-w-[140px]">
+                    <UserPlus className="w-3.5 h-3.5 mr-1.5" />
+                    <SelectValue placeholder="Switch profile" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {existingCompletedProfiles.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <span className="text-xs text-muted-foreground font-medium">{progressPct}%</span>
+            </div>
           </div>
 
           <div className="h-1.5 bg-muted rounded-full overflow-hidden">
@@ -454,7 +518,9 @@ export const Onboarding = () => {
                       Let&apos;s personalise your space
                     </h1>
                     <p className="text-sm text-muted-foreground mt-1">
-                      Tell us a little about yourself so My Progress fits your routine.
+                      {isReturningRestart
+                        ? "Update your preferences below. All existing habits and history stay preserved."
+                        : "Set up your private profile before opening your dashboard."}
                     </p>
                   </div>
 
@@ -464,17 +530,17 @@ export const Onboarding = () => {
                       <Input
                         value={draft.name}
                         onChange={(e) => updateDraft({ name: e.target.value })}
-                        placeholder="Your name"
+                        placeholder="Enter your name"
                         className="mt-1"
                         autoFocus
                       />
                     </div>
 
                     <div className="md:col-span-2">
-                      <label className="text-xs font-medium text-foreground">Primary purpose</label>
+                      <label className="text-xs font-medium text-foreground">Primary purpose *</label>
                       <Select value={draft.purpose} onValueChange={(v) => updateDraft({ purpose: v })}>
                         <SelectTrigger className="mt-1">
-                          <SelectValue />
+                          <SelectValue placeholder="Choose your main goal for My Progress" />
                         </SelectTrigger>
                         <SelectContent>
                           {PURPOSE_OPTIONS.map((p) => (
@@ -513,7 +579,7 @@ export const Onboarding = () => {
                     </div>
 
                     <div>
-                      <label className="text-xs font-medium text-foreground">First day of week</label>
+                      <label className="text-xs font-medium text-foreground">Week start day</label>
                       <Select
                         value={String(draft.firstDayOfWeek)}
                         onValueChange={(v) => updateDraft({ firstDayOfWeek: Number(v) as 0 | 1 })}
@@ -709,7 +775,7 @@ export const Onboarding = () => {
                       Create your habits (optional)
                     </h2>
                     <p className="text-sm text-muted-foreground mt-1">
-                      Add as many habits as you like — there is no limit. You can also skip this step and add them later.
+                      Add unlimited habits or skip this step and add them later.
                     </p>
                   </div>
 
@@ -834,7 +900,7 @@ export const Onboarding = () => {
 
                   <div>
                     <p className="text-xs font-medium text-muted-foreground mb-2">
-                      Quick templates (editable in next steps):
+                      Optional templates (editable in next steps):
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {HABIT_TEMPLATES.map((tpl) => (
@@ -860,7 +926,7 @@ export const Onboarding = () => {
                       Fine-tune tracking preferences
                     </h2>
                     <p className="text-sm text-muted-foreground mt-1">
-                      Supports 6 tracking types: Boolean, Numerical, Duration, Quantity, Avoidance, and Rating.
+                      Configure Boolean, Numerical, Duration, Quantity, Avoidance, or Rating tracking for each habit.
                     </p>
                   </div>
 
@@ -941,12 +1007,12 @@ export const Onboarding = () => {
                 </>
               )}
 
-              {/* STEP 5: Scheduling */}
+              {/* STEP 5: Scheduling & Reminders */}
               {draft.step === 4 && (
                 <>
                   <div>
                     <h2 className="font-display text-2xl font-semibold text-foreground">
-                      Set flexible schedules & rest days
+                      Schedules, rest days & reminders
                     </h2>
                     <p className="text-sm text-muted-foreground mt-1">
                       Rest days and unscheduled days never count as missed or break streaks.
@@ -977,9 +1043,12 @@ export const Onboarding = () => {
                                   schedule: {
                                     ...h.schedule,
                                     type: v as ScheduleType,
-                                    weekdays: v === "weekdays" ? h.schedule.weekdays || [1, 2, 3, 4, 5] : h.schedule.weekdays,
-                                    daysPerWeek: v === "days_per_week" ? h.schedule.daysPerWeek || 3 : h.schedule.daysPerWeek,
-                                    intervalDays: v === "interval" ? h.schedule.intervalDays || 2 : h.schedule.intervalDays,
+                                    weekdays:
+                                      v === "weekdays" ? h.schedule.weekdays || [1, 2, 3, 4, 5] : h.schedule.weekdays,
+                                    daysPerWeek:
+                                      v === "days_per_week" ? h.schedule.daysPerWeek || 3 : h.schedule.daysPerWeek,
+                                    intervalDays:
+                                      v === "interval" ? h.schedule.intervalDays || 2 : h.schedule.intervalDays,
                                   },
                                 })
                               }
@@ -1039,6 +1108,28 @@ export const Onboarding = () => {
                             </div>
                           )}
 
+                          {h.schedule.type === "days_per_week" && (
+                            <div className="flex items-center gap-2 text-xs">
+                              <span>Target</span>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={7}
+                                value={h.schedule.daysPerWeek || 3}
+                                onChange={(e) =>
+                                  updateDraftHabit(h.id, {
+                                    schedule: {
+                                      ...h.schedule,
+                                      daysPerWeek: Math.max(1, Math.min(7, Number(e.target.value) || 3)),
+                                    },
+                                  })
+                                }
+                                className="h-8 w-16 text-xs"
+                              />
+                              <span>days per week</span>
+                            </div>
+                          )}
+
                           {h.schedule.type === "interval" && (
                             <div className="flex items-center gap-2 text-xs">
                               <span>Repeat every</span>
@@ -1084,6 +1175,53 @@ export const Onboarding = () => {
                                 );
                               })}
                             </div>
+                          </div>
+
+                          <div className="pt-2 border-t border-border/70 space-y-1.5">
+                            <div className="flex items-center gap-2">
+                              <Bell className="w-3.5 h-3.5 text-muted-foreground" />
+                              <span className="text-[11px] text-muted-foreground">Reminders:</span>
+                              <Input
+                                type="time"
+                                value={reminderDrafts[h.id] || "09:00"}
+                                onChange={(e) =>
+                                  setReminderDrafts((prev) => ({ ...prev, [h.id]: e.target.value }))
+                                }
+                                className="h-7 w-28 text-xs"
+                              />
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 text-xs px-2"
+                                onClick={() => addHabitReminder(h)}
+                              >
+                                <Plus className="w-3 h-3 mr-1" /> Add
+                              </Button>
+                            </div>
+                            {(h.reminders || []).length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {h.reminders.map((r) => (
+                                  <span
+                                    key={r.id}
+                                    className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-muted text-foreground"
+                                  >
+                                    {r.time}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateDraftHabit(h.id, {
+                                          reminders: h.reminders.filter((x) => x.id !== r.id),
+                                        })
+                                      }
+                                      className="text-muted-foreground hover:text-destructive"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1171,7 +1309,7 @@ export const Onboarding = () => {
                     <Input
                       value={goalForm.milestoneText}
                       onChange={(e) => setGoalForm({ ...goalForm, milestoneText: e.target.value })}
-                      placeholder="Optional milestones separated by commas (e.g., Book 3, Book 6, Book 9)"
+                      placeholder="Optional milestones separated by commas"
                       className="h-9 text-xs"
                     />
                     <div className="flex justify-end">
@@ -1209,15 +1347,15 @@ export const Onboarding = () => {
                 </>
               )}
 
-              {/* STEP 7: Dashboard Configuration */}
+              {/* STEP 7: Dashboard Configuration & Arrange */}
               {draft.step === 6 && (
                 <>
                   <div>
                     <h2 className="font-display text-2xl font-semibold text-foreground">
-                      Choose your dashboard & appearance
+                      Choose & arrange your dashboard
                     </h2>
                     <p className="text-sm text-muted-foreground mt-1">
-                      Keep it minimal. You can change widgets and themes anytime in Settings.
+                      Toggle widgets, pick their order, and choose your theme.
                     </p>
                   </div>
 
@@ -1257,30 +1395,50 @@ export const Onboarding = () => {
                   </div>
 
                   <div>
-                    <p className="text-xs font-medium text-foreground mb-2">Dashboard widgets</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
-                      {DEFAULT_DASHBOARD_WIDGETS.map((def) => {
-                        const widget = draft.dashboardLayout.find((w) => w.type === def.type);
-                        const checked = widget?.visible ?? def.defaultVisible;
+                    <p className="text-xs font-medium text-foreground mb-2">
+                      Dashboard widgets (toggle or reorder)
+                    </p>
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {sortedWidgets.map((widget, idx) => {
+                        const def = DEFAULT_DASHBOARD_WIDGETS.find((d) => d.type === widget.type);
+                        if (!def) return null;
                         return (
                           <div
-                            key={def.type}
+                            key={widget.id}
                             className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-border bg-background"
                           >
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <p className="text-xs font-medium text-foreground">{def.label}</p>
                               <p className="text-[11px] text-muted-foreground truncate">{def.description}</p>
                             </div>
-                            <Switch
-                              checked={checked}
-                              onCheckedChange={(v) =>
-                                updateDraft({
-                                  dashboardLayout: draft.dashboardLayout.map((w) =>
-                                    w.type === def.type ? { ...w, visible: v } : w
-                                  ),
-                                })
-                              }
-                            />
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => moveWidget(idx, -1)}
+                                disabled={idx === 0}
+                                className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                              >
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveWidget(idx, 1)}
+                                disabled={idx === sortedWidgets.length - 1}
+                                className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                              >
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </button>
+                              <Switch
+                                checked={widget.visible}
+                                onCheckedChange={(v) =>
+                                  updateDraft({
+                                    dashboardLayout: draft.dashboardLayout.map((w) =>
+                                      w.id === widget.id ? { ...w, visible: v } : w
+                                    ),
+                                  })
+                                }
+                              />
+                            </div>
                           </div>
                         );
                       })}
@@ -1298,14 +1456,10 @@ export const Onboarding = () => {
                         Review & launch
                       </h2>
                       <p className="text-sm text-muted-foreground mt-1">
-                        Everything looks good? Launch your personalised workspace.
+                        Confirm your setup before launching your personalised dashboard.
                       </p>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShowPreview((p) => !p)}
-                    >
+                    <Button variant="outline" size="sm" onClick={() => setShowPreview((p) => !p)}>
                       <Eye className="w-3.5 h-3.5 mr-1.5" />
                       {showPreview ? "Summary" : "Preview"}
                     </Button>
@@ -1318,31 +1472,45 @@ export const Onboarding = () => {
                           title: "Profile",
                           step: 0,
                           lines: [
-                            `Name: ${draft.name}`,
-                            `Purpose: ${draft.purpose}`,
+                            `Name: ${draft.name || "—"}`,
+                            `Purpose: ${draft.purpose || "—"}`,
                             `Timezone: ${draft.timezone}`,
-                            `Interests: ${draft.interests.length > 0 ? draft.interests.join(", ") : "None selected"}`,
+                            `Week starts: ${draft.firstDayOfWeek === 1 ? "Monday" : "Sunday"}`,
+                            draft.wakeUpTime || draft.sleepTime
+                              ? `Routine: ${draft.wakeUpTime || "—"} to ${draft.sleepTime || "—"}`
+                              : "Routine: Not set",
                           ],
                         },
                         {
                           title: "Categories",
                           step: 1,
-                          lines: [`${draft.categories.length} categories configured`],
+                          lines: [
+                            `${draft.categories.length} categories configured`,
+                            draft.categories.slice(0, 4).map((c) => c.name).join(", ") || "None",
+                          ],
                         },
                         {
-                          title: "Habits & Schedules",
+                          title: "Habits & Tracking",
                           step: 2,
                           lines: [
-                            `${draft.habits.length} habit${draft.habits.length === 1 ? "" : "s"} created`,
-                            ...(draft.habits.slice(0, 3).map((h) => `• ${h.name} (${describeSchedule(h)})`)),
+                            `${draft.habits.length} habit${draft.habits.length === 1 ? "" : "s"}`,
+                            ...draft.habits.slice(0, 3).map((h) => `• ${h.name} (${h.trackingType})`),
+                          ],
+                        },
+                        {
+                          title: "Schedules & Reminders",
+                          step: 4,
+                          lines: [
+                            `${draft.habits.reduce((sum, h) => sum + (h.reminders?.length || 0), 0)} reminder(s) set`,
+                            ...draft.habits.slice(0, 3).map((h) => `• ${h.name}: ${describeSchedule(h)}`),
                           ],
                         },
                         {
                           title: "Goals",
                           step: 5,
                           lines: [
-                            `${draft.goals.length} goal${draft.goals.length === 1 ? "" : "s"} added`,
-                            ...(draft.goals.slice(0, 2).map((g) => `• ${g.name}`)),
+                            `${draft.goals.length} goal${draft.goals.length === 1 ? "" : "s"}`,
+                            ...draft.goals.slice(0, 2).map((g) => `• ${g.name}`),
                           ],
                         },
                         {
@@ -1379,7 +1547,7 @@ export const Onboarding = () => {
                       <div className="flex items-center justify-between">
                         <div>
                           <p className="font-display font-semibold text-foreground">
-                            Hello, {draft.name || "there"}
+                            Hello, {draft.name}
                           </p>
                           <p className="text-xs text-muted-foreground">Preview of your dashboard widgets</p>
                         </div>
@@ -1388,7 +1556,7 @@ export const Onboarding = () => {
                         </span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {draft.dashboardLayout
+                        {sortedWidgets
                           .filter((w) => w.visible)
                           .map((w) => {
                             const meta = DEFAULT_DASHBOARD_WIDGETS.find((d) => d.type === w.type);
@@ -1412,11 +1580,7 @@ export const Onboarding = () => {
 
         {/* Footer Controls */}
         <div className="flex items-center justify-between mt-5 gap-3">
-          <Button
-            variant="outline"
-            onClick={goBack}
-            disabled={draft.step === 0}
-          >
+          <Button variant="outline" onClick={goBack} disabled={draft.step === 0}>
             <ArrowLeft className="w-4 h-4 mr-1.5" />
             Back
           </Button>
@@ -1435,7 +1599,7 @@ export const Onboarding = () => {
             ) : (
               <Button onClick={handleLaunch}>
                 <Check className="w-4 h-4 mr-1.5" />
-                Launch My Space
+                Launch Dashboard
               </Button>
             )}
           </div>

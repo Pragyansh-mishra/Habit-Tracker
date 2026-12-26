@@ -11,7 +11,13 @@ import type {
 
 export const SCHEMA_VERSION = "1.2.0";
 
-export const DEFAULT_USER_ID = "local-user-1";
+export function generateUserId(): string {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `user-${Date.now()}-${rand}`;
+}
 
 export const INTEREST_OPTIONS = [
   "Career",
@@ -82,18 +88,18 @@ export function getCurrencySymbol(code: string): string {
   return CURRENCY_OPTIONS.find((c) => c.code === code)?.symbol || code;
 }
 
-export function createDefaultUserProfile(name = ""): UserProfile {
+export function createDefaultUserProfile(userId: string, name = ""): UserProfile {
   const now = new Date().toISOString();
   return {
-    id: DEFAULT_USER_ID,
-    name,
-    purpose: PURPOSE_OPTIONS[0],
+    id: userId,
+    name: name.trim(),
+    purpose: "",
     interests: [],
     language: "en",
     timezone: getLocalTimezone(),
     firstDayOfWeek: 1,
-    wakeUpTime: "07:00",
-    sleepTime: "23:00",
+    wakeUpTime: "",
+    sleepTime: "",
     createdAt: now,
     updatedAt: now,
   };
